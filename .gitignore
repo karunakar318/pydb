@@ -1,0 +1,28 @@
+
+# Virtual environments
+.venv/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Testing cache
+.pytest_cache/
+
+# Linting and type-checking caches
+.ruff_cache/
+.mypy_cache/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Local database files
+*.db
+*.db-wal
+*.db-shm
+
+# macOS files
+.DS_Store
+
