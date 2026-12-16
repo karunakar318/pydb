@@ -31,7 +31,14 @@ def test_repl_executes_insert(monkeypatch, capsys):
 def test_repl_handles_invalid_command(monkeypatch, capsys):
     executor = Executor(Table())
 
-    commands = iter(["hello", "select", ".exit"])
+    commands = iter(
+        [
+            "hello",
+            "insert 1 karun",
+            "select",
+            ".exit",
+        ]
+    )
 
     monkeypatch.setattr("builtins.input", lambda prompt: next(commands))
 
@@ -40,7 +47,7 @@ def test_repl_handles_invalid_command(monkeypatch, capsys):
     captured = capsys.readouterr()
 
     assert "Error: Unknown command: hello" in captured.out
-    assert "SelectCommand()" in captured.out
+    assert "1,karun" in captured.out
 
 
 def test_repl_ignores_empty_input(monkeypatch, capsys):
@@ -80,4 +87,69 @@ def test_repl_handles_duplicate_id(monkeypatch, capsys):
     assert table.select_all() == [
         Row(1, "karun"),
         Row(2, "shiva"),
+    ]
+
+
+def test_repl_select_empty_table(monkeypatch, capsys):
+    executor = Executor(Table())
+
+    commands = iter(["select", ".exit"])
+
+    monkeypatch.setattr("builtins.input", lambda prompt: next(commands))
+
+    start_repl(executor)
+
+    captured = capsys.readouterr()
+
+    assert captured.out == ""
+
+
+def test_repl_select_multiple_rows(monkeypatch, capsys):
+    executor = Executor(Table())
+
+    commands = iter(
+        [
+            "insert 1 karun",
+            "insert 2 shiva",
+            "select",
+            ".exit",
+        ]
+    )
+
+    monkeypatch.setattr("builtins.input", lambda prompt: next(commands))
+
+    start_repl(executor)
+
+    captured = capsys.readouterr()
+
+    assert captured.out.splitlines() == [
+        "Inserted successfully.",
+        "Inserted successfully.",
+        "1,karun",
+        "2,shiva",
+    ]
+
+
+def test_repl_select_after_duplicate_insert(monkeypatch, capsys):
+    executor = Executor(Table())
+
+    commands = iter(
+        [
+            "insert 1 karun",
+            "insert 1 john",
+            "select",
+            ".exit",
+        ]
+    )
+
+    monkeypatch.setattr("builtins.input", lambda prompt: next(commands))
+
+    start_repl(executor)
+
+    captured = capsys.readouterr()
+
+    assert captured.out.splitlines() == [
+        "Inserted successfully.",
+        "Error: ID 1 already exists",
+        "1,karun",
     ]
