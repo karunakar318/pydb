@@ -153,3 +153,29 @@ def test_repl_select_after_duplicate_insert(monkeypatch, capsys):
         "Error: ID 1 already exists",
         "1,karun",
     ]
+
+
+def test_repl_handles_keyboard_interrupt(monkeypatch, capsys):
+    executor = Executor(Table())
+
+    def interrupted_input(prompt):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupted_input)
+
+    start_repl(executor)
+
+    assert "Exiting PyDB." in capsys.readouterr().out
+
+
+def test_repl_handles_eof(monkeypatch, capsys):
+    executor = Executor(Table())
+
+    def closed_input(prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", closed_input)
+
+    start_repl(executor)
+
+    assert "Exiting PyDB." in capsys.readouterr().out

@@ -1,6 +1,14 @@
-class ParseError(Exception):
+class DatabaseError(Exception):
     pass
 
 
-class DuplicateIDError(Exception):
+class ParseError(DatabaseError):
+    pass
+
+
+class DuplicateIDError(DatabaseError):
+    pass
+
+
+class ValidationError(DatabaseError):
     pass
