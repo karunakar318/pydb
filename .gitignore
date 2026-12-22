@@ -26,3 +26,5 @@ dist/
 # macOS files
 .DS_Store
 
+# Local binary storage experiments
+/experiments/
