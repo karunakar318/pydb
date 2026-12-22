@@ -12,3 +12,7 @@ class DuplicateIDError(DatabaseError):
 
 class ValidationError(DatabaseError):
     pass
+
+
+class SerializationError(DatabaseError):
+    pass
