@@ -1,6 +1,10 @@
 from typing import Final
 
-from pydb.errors import SerializationError
+from pydb.errors import (
+    DeserializationError,
+    SerializationError,
+    ValidationError,
+)
 from pydb.row import Row
 
 ID_SIZE: Final = 4
@@ -42,3 +46,34 @@ def serialize_row(row: Row) -> bytes:
     )
 
     return id_bytes + padded_username
+
+
+def deserialize_row(data: bytes) -> Row:
+    if len(data) != ROW_SIZE:
+        raise DeserializationError(
+            f"Record must contain exactly {ROW_SIZE} bytes, received {len(data)}"
+        )
+
+    id_bytes = data[:ID_SIZE]
+    username_bytes = data[ID_SIZE:ROW_SIZE]
+
+    user_id = int.from_bytes(
+        id_bytes,
+        BYTE_ORDER,
+        signed=False,
+    )
+
+    username_bytes = username_bytes.rstrip(b"\x00")
+
+    if b"\x00" in username_bytes:
+        raise DeserializationError("Username contains embedded null characters")
+
+    try:
+        username = username_bytes.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise DeserializationError("Username contains invalid UTF-8 data") from error
+
+    try:
+        return Row(user_id, username)
+    except ValidationError as error:
+        raise DeserializationError(f"Invalid record: {error}") from error

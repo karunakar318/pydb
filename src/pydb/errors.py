@@ -16,3 +16,7 @@ class ValidationError(DatabaseError):
 
 class SerializationError(DatabaseError):
     pass
+
+
+class DeserializationError(DatabaseError):
+    pass
