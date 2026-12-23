@@ -20,3 +20,7 @@ class SerializationError(DatabaseError):
 
 class DeserializationError(DatabaseError):
     pass
+
+
+class StorageError(DatabaseError):
+    pass
