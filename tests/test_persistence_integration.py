@@ -221,3 +221,11 @@ def test_database_rejects_extra_cli_arguments(tmp_path):
 
     assert not first_path.exists()
     assert not second_path.exists()
+
+
+def test_database_cli_version():
+    result = run_database("--version")
+
+    assert result.returncode == 0
+    assert result.stdout.strip() == "PyDB 0.2.0"
+    assert result.stderr == ""

@@ -1,49 +1,63 @@
-
 # PyDB Architecture
 
 ## Overview
 
-PyDB v0.1.0 is a single-process, single-table,
-in-memory database engine.
+PyDB v0.2.0 is a single-process, single-table database
+engine supporting both in-memory and persistent storage.
 
-The engine is organized into independent logical
-components with clearly defined responsibilities.
+The engine is organized into independent components
+with clearly defined responsibilities.
 
 ## Components
 
 | Module | Responsibility |
 | --- | --- |
-| __main__.py | Application initialization |
+| __main__.py | CLI arguments and application initialization |
 | repl.py | Interactive user interface |
 | parser.py | Command parsing and validation |
 | commands.py | Structured command representation |
 | executor.py | Database operation execution |
-| row.py | Record representation and validation |
-| table.py | In-memory record storage |
+| row.py | Immutable record representation and validation |
+| table.py | Logical record management and uniqueness |
+| serialization.py | Binary serialization and deserialization |
+| storage.py | Physical database file operations |
 | errors.py | Database exception hierarchy |
 
 ## Application Initialization
 
-The main function creates a Table instance and injects
-it into an Executor instance.
+The application parses command-line arguments and
+selects an operating mode.
 
-The Executor is then passed to the REPL.
+### In-Memory Mode
 
-This ensures that every command operates on the same
-table throughout the database session.
+    Table()
+        -> Executor(table)
+        -> REPL
+
+### Persistent Mode
+
+    Storage(database_path)
+        -> Table(storage)
+        -> Executor(table)
+        -> REPL
+
+Persistent table initialization reconstructs existing
+records from the database file and checks primary-key
+uniqueness.
+
+Existing records are loaded without rewriting them.
 
 ## Command Execution Flow
 
-User input
-    -> REPL
-    -> Parser
-    -> Command object
-    -> Executor
-    -> Table
+    User input
+        -> REPL
+        -> Parser
+        -> Command object
+        -> Executor
+        -> Table
 
-For SELECT operations, records are returned from the
-Table to the Executor and subsequently to the REPL
-for presentation.
+In persistent mode, the Table also coordinates with
+the Storage component.
 
 ## INSERT Execution
 
@@ -51,47 +65,104 @@ for presentation.
 2. The parser validates and tokenizes the command.
 3. An InsertCommand object is created.
 4. The Executor constructs a Row object.
-5. The Row validates its field values.
-6. The Table checks primary-key uniqueness.
-7. The record is appended to the internal list.
-8. The REPL displays a success message.
+5. The Row validates its logical constraints.
+6. The Table verifies its availability.
+7. The Table checks primary-key uniqueness.
+8. In persistent mode, Storage serializes and appends
+   the binary record to the database file.
+9. The Table appends the Row to its in-memory collection.
+10. The REPL displays a success message.
 
 ## SELECT Execution
 
 1. The parser produces a SelectCommand object.
-2. The Executor calls Table.select_all().
-3. The Table returns a shallow copy of its record list.
-4. The Executor returns the result to the REPL.
-5. The REPL formats and displays each record.
+2. The Executor invokes Table.select_all().
+3. The Table verifies its availability.
+4. The Table returns a shallow copy of its record list.
+5. The Executor returns the result to the REPL.
+6. The REPL formats and displays the records.
 
-## Storage Model
+SELECT currently operates on the in-memory collection
+rather than reading individual records from disk.
+
+## Logical Record Representation
 
 Records are represented by immutable Python dataclasses.
 
+Each Row contains:
+
+- user_id: int
+- username: str
+
 The Table maintains a list of references to Row objects.
 
-All records currently reside in the memory of the
-running Python process.
+## Physical Record Representation
 
-No database files are created.
+Each serialized record occupies exactly 36 bytes.
 
-## Validation
+| Field | Offset | Size |
+| --- | --- | --- |
+| User ID | 0 | 4 bytes |
+| Username | 4 | 32 bytes |
 
-Validation is distributed across three components:
+User IDs are unsigned little-endian integers.
 
-- Parser: command structure and input conversion.
-- Row: field types and record-level constraints.
-- Table: primary-key uniqueness.
+Usernames use UTF-8 encoding and are padded with
+zero bytes.
+
+Null characters are prohibited in usernames.
+
+## Storage Layout
+
+Records are stored as a contiguous sequence of
+fixed-length binary records.
+
+    +----------+----------+----------+
+    | Record 0 | Record 1 | Record 2 |
+    +----------+----------+----------+
+    0          36         72         108
+
+Physical offsets are calculated using:
+
+    offset = row_index * ROW_SIZE
+
+Record count is calculated using:
+
+    row_count = file_size // ROW_SIZE
+
+A file size that is not divisible by ROW_SIZE is invalid.
+
+No file headers or page metadata are currently used.
+
+## Validation Layers
+
+| Layer | Responsibility |
+| --- | --- |
+| Parser | Command grammar and input conversion |
+| Row | Logical field types and constraints |
+| Table | Primary-key uniqueness |
+| Serialization | Physical record-format constraints |
+| Deserialization | Binary record validation |
+| Storage | File operations and file-size validation |
+
+Persistent record constraints are narrower than the
+logical in-memory schema.
 
 ## Exception Hierarchy
 
-Exception
-    DatabaseError
-        ParseError
-        DuplicateIDError
-        ValidationError
+    Exception
+        DatabaseError
+            ParseError
+            DuplicateIDError
+            ValidationError
+            SerializationError
+            DeserializationError
+            StorageError
 
-Expected database errors are handled by the REPL.
+Expected database command errors are handled by the REPL.
+
+Database startup failures are handled by main() and
+reported through standard error.
 
 Unexpected programming exceptions are allowed to
 propagate for debugging.
@@ -99,16 +170,55 @@ propagate for debugging.
 KeyboardInterrupt and EOFError are handled while
 waiting for terminal input.
 
+## Storage Failure Handling
+
+Serialization errors occur before file modification.
+
+The table remains available after these errors.
+
+A storage failure during insertion may leave the file
+in an uncertain state.
+
+The table becomes unavailable to prevent additional
+operations based on potentially inconsistent state.
+
+Reopening reloads and validates the file but does not
+automatically repair corruption.
+
+## Persistence Guarantees
+
+Successful persistent insertions are normally available
+after orderly application termination and restart.
+
+The current engine does not implement explicit disk
+synchronization, transactional rollback, crash recovery,
+or concurrent database file access coordination.
+
 ## Complexity
 
-For n stored records:
+For n existing records, under the current fixed-size
+record representation:
 
-| Operation | Time complexity |
+| Operation | Time Complexity |
 | --- | --- |
 | Duplicate-ID lookup | O(n) |
 | INSERT | O(n) |
 | SELECT all | O(n) |
-| List append alone | Amortized O(1) |
+| Physical record address calculation | O(1) |
+| Physical indexed record read | O(1) record I/O |
+| Sequential file scan | O(n) |
+| Persistent table initialization | O(n²) |
+| Python list append alone | Amortized O(1) |
+
+Persistent table initialization has quadratic complexity
+because uniqueness is checked using linear searches
+for each loaded record.
+
+These estimates describe algorithmic work rather than
+actual operating system or storage-device latency.
+
+Memory consumption is O(n) because all records are
+maintained in process memory.
 
 ## Architectural Decisions
 
@@ -116,20 +226,28 @@ For n stored records:
 - Components are separated by responsibility.
 - Dependencies are injected through constructors.
 - Row objects are immutable.
-- List-based storage is used before introducing indexes.
-- Execution logic is separated from presentation.
+- Persistent storage is optional.
+- Physical and logical record representations are separate.
 - Runtime dependencies are limited to the standard library.
+- Version reporting uses installed package metadata.
+
+## Architecture Decision Records
+
+- [ADR 0001: Use Python](adr/0001-use-python.md)
+- [ADR 0002: Binary Record Format](adr/0002-binary-record-format.md)
+- [ADR 0003: Persistent Storage](adr/0003-persistent-storage.md)
 
 ## Future Architecture
 
-The current storage implementation will progressively
-evolve to support:
+Future milestones will introduce:
 
-- Binary record serialization
-- Persistent database files
-- Fixed-size database pages
-- Page allocation and disk management
-- Buffer pool management
-- B+ tree indexes
-- Query planning and execution
-- Transaction management and recovery
+- Database file headers and format versioning.
+- Fixed-size database pages.
+- Pager and page allocation.
+- Cursor-based record traversal.
+- Buffer pool management.
+- B+ tree indexes.
+- SQL parsing and relational operations.
+- Query planning and optimization.
+- Transactions and concurrency control.
+- Crash recovery.
