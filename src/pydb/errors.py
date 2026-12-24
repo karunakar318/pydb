@@ -24,3 +24,7 @@ class DeserializationError(DatabaseError):
 
 class StorageError(DatabaseError):
     pass
+
+
+class FileHeaderError(DatabaseError):
+    pass
