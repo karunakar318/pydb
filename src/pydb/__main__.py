@@ -1,5 +1,6 @@
 import argparse
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 from pydb.errors import DatabaseError
@@ -10,9 +11,17 @@ from pydb.table import Table
 
 
 def main(argv: list[str] | None = None) -> int:
+    app_version = version("pydb")
+
     parser = argparse.ArgumentParser(
         prog="pydb",
         description="PyDB database engine",
+    )
+
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"PyDB {app_version}",
     )
 
     parser.add_argument(
@@ -41,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     executor = Executor(table)
 
     print("Welcome to PyDB")
-    print("Database Engine v0.1.0")
+    print(f"Database Engine v{app_version}")
 
     start_repl(executor)
 
