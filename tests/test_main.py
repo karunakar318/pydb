@@ -4,7 +4,7 @@ from pydb.__main__ import main
 def test_main_prints_welcome_message(capsys, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda prompt: ".exit")
 
-    main()
+    main([])
 
     captured = capsys.readouterr()
 
