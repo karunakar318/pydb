@@ -28,3 +28,7 @@ class StorageError(DatabaseError):
 
 class FileHeaderError(DatabaseError):
     pass
+
+
+class PageError(DatabaseError):
+    pass
