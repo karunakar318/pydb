@@ -32,3 +32,7 @@ class FileHeaderError(DatabaseError):
 
 class PageError(DatabaseError):
     pass
+
+
+class PagerError(DatabaseError):
+    pass
