@@ -2,6 +2,49 @@
 
 All notable changes to PyDB will be documented here.
 
+## [0.3.0]
+
+### Added
+
+- Versioned 4096-byte database file header.
+- Database format identification and validation.
+- Fixed-size 4096-byte data pages.
+- Fixed-length record slot management.
+- Page header and occupancy metadata.
+- Physical page allocation, reading and writing.
+- Automatic page allocation when the current page is full.
+- Cursor-based sequential record traversal.
+- Record retrieval across multiple pages.
+- Page-level corruption detection.
+- FileHeaderError, PageError, PagerError and CursorError.
+- Database page design and learning documentation.
+
+### Changed
+
+- Replaced contiguous binary record storage with page-based
+  storage.
+- Integrated Pager, Page and Cursor with Storage.
+- Updated persistent storage validation and exception handling.
+- Preserved existing Table and CLI interfaces.
+- Expanded automated test coverage from 161 to 374 tests.
+
+### Breaking Changes
+
+- Database files created by v0.2.0 are incompatible with
+  the new page-based file format.
+- Legacy database files are rejected without modification.
+- Automatic database migration is not supported.
+
+### Known Limitations
+
+- All records are still loaded into memory during startup.
+- Linear primary-key duplicate searches.
+- Fixed-length records and append-only storage.
+- No buffer pool management or page eviction.
+- No indexing or query optimization.
+- No transactions, concurrency control or crash recovery.
+- No explicit crash-durability guarantee.
+
 ## [0.2.0]
 
 ### Added
