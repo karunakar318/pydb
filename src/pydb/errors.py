@@ -36,3 +36,7 @@ class PageError(DatabaseError):
 
 class PagerError(DatabaseError):
     pass
+
+
+class CursorError(DatabaseError):
+    pass
