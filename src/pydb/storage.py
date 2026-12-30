@@ -1,20 +1,10 @@
-from os import SEEK_END
 from pathlib import Path
 
-from pydb.errors import StorageError
+from pydb.cursor import Cursor
+from pydb.errors import CursorError, PageError, PagerError, StorageError
+from pydb.page import Page
+from pydb.pager import Pager
 from pydb.row import Row
-from pydb.serialization import (
-    ROW_SIZE,
-    deserialize_row,
-    serialize_row,
-)
-
-
-def _row_count_from_size(file_size: int) -> int:
-    if file_size % ROW_SIZE != 0:
-        raise StorageError(f"Invalid database file size: {file_size} bytes")
-
-    return file_size // ROW_SIZE
 
 
 class Storage:
@@ -22,82 +12,97 @@ class Storage:
         self._path = Path(path)
 
         try:
-            with self._path.open("ab"):
-                pass
-        except OSError as error:
-            raise StorageError(f"Cannot open database file: {self._path}") from error
+            self._pager = Pager(self._path)
 
-        self.row_count()
+        except PagerError as error:
+            raise StorageError(
+                f"Cannot open database file: {self._path}: {error}"
+            ) from error
 
     def row_count(self) -> int:
         try:
-            file_size = self._path.stat().st_size
-        except OSError as error:
-            raise StorageError(f"Cannot access database file: {self._path}") from error
+            count = 0
 
-        return _row_count_from_size(file_size)
+            for page_number in range(self._pager.page_count()):
+                page = self._pager.read_page(page_number)
+
+                count += page.row_count
+
+            return count
+
+        except PagerError as error:
+            raise StorageError(
+                f"Cannot access database file: {self._path}: {error}"
+            ) from error
 
     def append(self, row: Row) -> None:
-        data = serialize_row(row)
-
         try:
-            with self._path.open("r+b") as file:
-                file_size = file.seek(0, SEEK_END)
+            page_count = self._pager.page_count()
 
-                _row_count_from_size(file_size)
+            if page_count > 0:
+                page_number = page_count - 1
 
-                written = file.write(data)
+                page = self._pager.read_page(page_number)
 
-                if written != ROW_SIZE:
-                    raise StorageError(
-                        f"Incomplete write: {written} of {ROW_SIZE} bytes"
-                    )
+                if not page.is_full:
+                    page.append_row(row)
 
-        except OSError as error:
+                    self._pager.write_page(page_number, page)
+
+                    return
+
+            page = Page()
+
+            page.append_row(row)
+
+            page_number = self._pager.allocate_page()
+
+            self._pager.write_page(page_number, page)
+
+        except (PagerError, PageError) as error:
             raise StorageError(
-                f"Cannot append record to database: {self._path}"
+                f"Cannot append record to database: {self._path}: {error}"
             ) from error
 
     def read(self, row_index: int) -> Row:
+        if type(row_index) is not int:
+            raise StorageError("Record index must be an integer")
+
+        if row_index < 0:
+            raise StorageError(f"Record index out of range: {row_index}")
+
         try:
-            with self._path.open("rb") as file:
-                file_size = file.seek(0, SEEK_END)
-                count = _row_count_from_size(file_size)
+            remaining = row_index
 
-                if not 0 <= row_index < count:
-                    raise StorageError(f"Record index out of range: {row_index}")
+            for page_number in range(self._pager.page_count()):
+                page = self._pager.read_page(page_number)
 
-                offset = row_index * ROW_SIZE
+                if remaining < page.row_count:
+                    return page.read_row(remaining)
 
-                file.seek(offset)
+                remaining -= page.row_count
 
-                data = file.read(ROW_SIZE)
-
-                return deserialize_row(data)
-
-        except OSError as error:
+        except (PagerError, PageError) as error:
             raise StorageError(
-                f"Cannot read record from database: {self._path}"
+                f"Cannot read record from database: {self._path}: {error}"
             ) from error
+
+        raise StorageError(f"Record index out of range: {row_index}")
 
     def read_all(self) -> list[Row]:
         rows: list[Row] = []
 
         try:
-            with self._path.open("rb") as file:
-                file_size = file.seek(0, SEEK_END)
-                count = _row_count_from_size(file_size)
+            cursor = Cursor(self._pager)
 
-                file.seek(0)
+            while not cursor.at_end:
+                rows.append(cursor.read_row())
 
-                for _ in range(count):
-                    data = file.read(ROW_SIZE)
+                cursor.advance()
 
-                    row = deserialize_row(data)
-
-                    rows.append(row)
-
-        except OSError as error:
-            raise StorageError(f"Cannot read database file: {self._path}") from error
+        except (PagerError, PageError, CursorError) as error:
+            raise StorageError(
+                f"Cannot read database file: {self._path}: {error}"
+            ) from error
 
         return rows

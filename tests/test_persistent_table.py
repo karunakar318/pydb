@@ -1,11 +1,12 @@
 import pytest
 
 from pydb.errors import (
-    DeserializationError,
     DuplicateIDError,
     SerializationError,
     StorageError,
 )
+from pydb.file_header import HEADER_SIZE, PAGE_SIZE
+from pydb.page import PAGE_HEADER_SIZE
 from pydb.row import Row
 from pydb.serialization import ROW_SIZE
 from pydb.storage import Storage
@@ -31,7 +32,7 @@ def test_persistent_table_insert(tmp_path):
 
     assert table.select_all() == [row]
     assert storage.read_all() == [row]
-    assert path.stat().st_size == ROW_SIZE
+    assert path.stat().st_size == HEADER_SIZE + PAGE_SIZE
 
 
 def test_persistent_table_loads_existing_rows(tmp_path):
@@ -108,12 +109,22 @@ def test_persistent_table_rejects_existing_duplicate_ids(tmp_path):
 def test_persistent_table_rejects_corrupted_records(tmp_path):
     path = tmp_path / "corrupted.db"
 
-    path.write_bytes(bytes(ROW_SIZE))
-
     storage = Storage(path)
 
-    with pytest.raises(DeserializationError):
-        Table(storage)
+    storage.append(Row(1, "karun"))
+
+    with path.open("r+b") as file:
+        file.seek(HEADER_SIZE + PAGE_HEADER_SIZE)
+
+        file.write(bytes(ROW_SIZE))
+
+    reopened = Storage(path)
+
+    with pytest.raises(
+        StorageError,
+        match="Invalid record at slot 0",
+    ):
+        Table(reopened)
 
 
 def test_persistent_table_handles_deleted_database(tmp_path):

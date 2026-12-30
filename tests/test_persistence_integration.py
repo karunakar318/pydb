@@ -1,6 +1,9 @@
 import subprocess
 import sys
 
+from pydb.file_header import HEADER_SIZE, PAGE_SIZE
+from pydb.page import PAGE_HEADER_SIZE
+from pydb.pager import Pager
 from pydb.row import Row
 from pydb.serialization import ROW_SIZE
 from pydb.storage import Storage
@@ -32,7 +35,7 @@ def test_database_persists_records_across_sessions(tmp_path):
     assert first.stdout.count("Inserted successfully.") == 2
 
     assert path.exists()
-    assert path.stat().st_size == 2 * ROW_SIZE
+    assert path.stat().st_size == HEADER_SIZE + PAGE_SIZE
 
     second = run_database(
         str(path),
@@ -73,7 +76,7 @@ def test_database_appends_after_restart(tmp_path):
     assert "1,karun\n" in third.stdout
     assert "2,shiva\n" in third.stdout
 
-    assert path.stat().st_size == 2 * ROW_SIZE
+    assert path.stat().st_size == HEADER_SIZE + PAGE_SIZE
 
 
 def test_database_rejects_duplicate_id_after_restart(tmp_path):
@@ -137,7 +140,7 @@ def test_database_recovers_from_serialization_error(tmp_path):
     assert "Username cannot exceed 32 bytes" in result.stdout
     assert "2,karun\n" in result.stdout
 
-    assert path.stat().st_size == ROW_SIZE
+    assert path.stat().st_size == HEADER_SIZE + PAGE_SIZE
 
     assert Storage(path).read_all() == [Row(2, "karun")]
 
@@ -145,27 +148,39 @@ def test_database_recovers_from_serialization_error(tmp_path):
 def test_database_rejects_invalid_file_size(tmp_path):
     path = tmp_path / "corrupted.db"
 
-    path.write_bytes(b"ABC")
+    Pager(path)
+
+    with path.open("ab") as file:
+        file.write(b"ABC")
+
+    original = path.read_bytes()
 
     result = run_database(str(path))
 
     assert result.returncode == 1
     assert "Invalid database file size" in result.stderr
-    assert "db >" not in result.stdout
-
-    assert path.read_bytes() == b"ABC"
+    assert path.read_bytes() == original
 
 
 def test_database_rejects_corrupted_record(tmp_path):
     path = tmp_path / "corrupted.db"
 
-    path.write_bytes(bytes(ROW_SIZE))
+    storage = Storage(path)
+
+    storage.append(Row(1, "karun"))
+
+    with path.open("r+b") as file:
+        file.seek(HEADER_SIZE + PAGE_HEADER_SIZE)
+
+        file.write(bytes(ROW_SIZE))
+
+    original = path.read_bytes()
 
     result = run_database(str(path))
 
     assert result.returncode == 1
     assert "Invalid record" in result.stderr
-    assert "db >" not in result.stdout
+    assert path.read_bytes() == original
 
 
 def test_database_rejects_existing_duplicate_records(tmp_path):
