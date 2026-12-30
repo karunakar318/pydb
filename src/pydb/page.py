@@ -3,7 +3,12 @@ from typing import Final
 
 from pydb.errors import DeserializationError, PageError
 from pydb.file_header import PAGE_SIZE
-from pydb.serialization import ROW_SIZE, deserialize_row
+from pydb.row import Row
+from pydb.serialization import (
+    ROW_SIZE,
+    deserialize_row,
+    serialize_row,
+)
 
 DATA_PAGE_TYPE: Final = 1
 
@@ -91,3 +96,48 @@ class Page:
 
     def to_bytes(self) -> bytes:
         return bytes(self._data)
+
+    def _slot_offset(self, slot_number: int) -> int:
+        return PAGE_HEADER_SIZE + slot_number * ROW_SIZE
+
+    def _validate_slot_number(self, slot_number: int) -> None:
+        if type(slot_number) is not int:
+            raise PageError("Slot number must be an integer")
+
+        if not 0 <= slot_number < self.row_count:
+            raise PageError(f"Slot number out of range: {slot_number}")
+
+    def append_row(self, row: Row) -> int:
+        if self.is_full:
+            raise PageError("Page is full")
+
+        data = serialize_row(row)
+
+        slot_number = self.row_count
+
+        offset = self._slot_offset(slot_number)
+
+        self._data[offset : offset + ROW_SIZE] = data
+
+        PAGE_HEADER_STRUCT.pack_into(
+            self._data,
+            0,
+            DATA_PAGE_TYPE,
+            slot_number + 1,
+            bytes(8),
+        )
+
+        return slot_number
+
+    def read_row(self, slot_number: int) -> Row:
+        self._validate_slot_number(slot_number)
+
+        offset = self._slot_offset(slot_number)
+
+        data = bytes(self._data[offset : offset + ROW_SIZE])
+
+        try:
+            return deserialize_row(data)
+
+        except DeserializationError as error:
+            raise PageError(f"Invalid record at slot {slot_number}: {error}") from error
